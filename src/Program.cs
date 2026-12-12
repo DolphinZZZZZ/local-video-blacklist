@@ -350,14 +350,7 @@ namespace VideoBlacklist
             remove.Enabled = !busy && list.SelectedItems.Count > 0;
             count.Text = queue.Count + " 个视频";
         }
-        private static string FormatSize(long bytes)
-        {
-            double size = bytes;
-            string[] units = { "B", "KiB", "MiB", "GiB", "TiB" };
-            int index = 0;
-            while (size >= 1024 && index < units.Length - 1) { size /= 1024; index++; }
-            return size.ToString("0.##") + " " + units[index];
-        }
+        private static string FormatSize(long bytes) { return VideoRecord.FormatSize(bytes); }
         private sealed class QueueItem { public string Path, Description; public bool Recycled; public ListViewItem Row; }
     }
 

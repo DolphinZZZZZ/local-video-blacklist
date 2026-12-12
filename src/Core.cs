@@ -37,8 +37,23 @@ namespace VideoBlacklist
                 throw new InvalidDataException("拉黑时间格式无效。 ");
             string line = string.Format(CultureInfo.InvariantCulture,
                 "{0} | size={1} | duration={2:0.000} | {3}x{4} | {5} | sha256={6}",
-                Path, Size, Duration, Width, Height, Codecs, SHA256.ToUpperInvariant());
+                Path, FormatSize(Size), Duration, Width, Height, Codecs, SHA256.ToUpperInvariant());
             return line + (string.IsNullOrEmpty(BlacklistedAt) ? "" : " | blacklisted_at=" + BlacklistedAt);
+        }
+
+        public static string FormatSize(long bytes)
+        {
+            const long oneMb = 1048576L;
+            const long oneGb = 1073741824L;
+            if (bytes >= oneGb) return Round(bytes, oneGb) + " GB";
+            decimal mb = decimal.Round((decimal)bytes / oneMb, 3, MidpointRounding.AwayFromZero);
+            if (mb >= 1024m) return Round(bytes, oneGb) + " GB";
+            return mb.ToString("0.000", CultureInfo.InvariantCulture) + " MB";
+        }
+
+        private static string Round(long bytes, long unit)
+        {
+            return decimal.Round((decimal)bytes / unit, 3, MidpointRounding.AwayFromZero).ToString("0.000", CultureInfo.InvariantCulture);
         }
     }
 
@@ -46,7 +61,7 @@ namespace VideoBlacklist
     // older writers that do not know this application. Never rewrite a cached copy.
     public sealed class BlacklistStore
     {
-        private static readonly Regex SizeField = new Regex(@"(?:^|\|)\s*size=(\d+)\s*(?=\||$)");
+        private static readonly Regex SizeField = new Regex(@"(?:^|\|)\s*size=(\d+(?:\.\d+)?(?:\s*(?:MB|GB))?)\s*(?=\||$)");
         private static readonly Regex HashField = new Regex(@"(?:^|\|)\s*sha256=([0-9a-fA-F]{64})\s*(?=\||$)");
         private static readonly Regex TimeField = new Regex(@"(?:^|\|)\s*blacklisted_at=([^|\r\n]+)");
         public readonly string Path;
@@ -56,6 +71,13 @@ namespace VideoBlacklist
         {
             Path = System.IO.Path.GetFullPath(path);
             WaitMilliseconds = waitMilliseconds;
+        }
+
+        private static bool SameSize(string text, long bytes)
+        {
+            long exact;
+            if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out exact)) return exact == bytes;
+            return string.Equals(text.Trim(), VideoRecord.FormatSize(bytes), StringComparison.Ordinal);
         }
 
         public bool Append(VideoRecord record, CancellationToken cancel, Action<string, int> progress)
@@ -79,9 +101,8 @@ namespace VideoBlacklist
                 {
                     Match size = SizeField.Match(oldLine);
                     Match hash = HashField.Match(oldLine);
-                    long parsedSize;
-                    if (size.Success && hash.Success && long.TryParse(size.Groups[1].Value, out parsedSize) &&
-                        parsedSize == record.Size && string.Equals(hash.Groups[1].Value, record.SHA256, StringComparison.OrdinalIgnoreCase))
+                    if (size.Success && hash.Success && SameSize(size.Groups[1].Value, record.Size) &&
+                        string.Equals(hash.Groups[1].Value, record.SHA256, StringComparison.OrdinalIgnoreCase))
                     {
                         // A preceding writer may have crashed after Write but before
                         // Flush. Commit even a duplicate before permitting recycling.

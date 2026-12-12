@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$version = '1.2.0'
+$version = '1.2.1'
 $portable = Join-Path $project 'build\本地视频拉黑'
 $support = Join-Path $portable 'app'
 if (-not (Test-Path -LiteralPath (Join-Path $portable '本地视频拉黑.exe'))) { throw '请先运行 build.ps1。' }

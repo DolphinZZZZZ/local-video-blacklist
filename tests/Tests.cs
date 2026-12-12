@@ -44,6 +44,7 @@ internal static class Tests
             Run("新登记包含毫秒及 +08:00 时间，重复登记保留首次时间", RegistrationTime);
             Run("拉黑时间在取得写锁后生成，不使用排队前时间", RegistrationTimeAfterLock);
             Run("旧条目没有时间时不伪造；带来源的补写条目仍能去重", LegacyTimes);
+            Run("文件大小不满 1GB 记 MB、满 1GB 记 GB，旧字节数仍能去重", SizeUnits);
             Run("便携目录：默认黑名单位于 EXE 旁，依赖及日志位于 app", PortablePaths);
             string report = new JavaScriptSerializer().Serialize(new { Passed = passed.Count, Failed = 0, Checks = passed,
                 Runtime = Environment.Version.ToString(), VerifiedAtUtc = DateTime.UtcNow.ToString("o") });
@@ -367,6 +368,30 @@ internal static class Tests
         File.WriteAllText(path, withSource, new UTF8Encoding(false));
         Assert(!store.Append(old, CancellationToken.None, Quiet) && old.BlacklistedAt == historical && File.ReadAllText(path) == withSource,
             "历史时间或来源字段被改动");
+    }
+    private static void SizeUnits()
+    {
+        Assert(VideoRecord.FormatSize(542742680) == "517.600 MB", "不足 1GB 应为 MB");
+        Assert(VideoRecord.FormatSize(2053534764) == "1.913 GB", "满 1GB 应为 GB");
+        Assert(VideoRecord.FormatSize(1073741824) == "1.000 GB", "恰好 1GB 应为 1.000 GB");
+        Assert(VideoRecord.FormatSize(1073741823) == "1.000 GB", "四舍五入到 1024 MB 时应记为 GB");
+        string path = Path.Combine(Folder("size-units"), "黑名单.txt");
+        string header = "说明\r\n\r\n文件大小：不满 1GB 记 MB，满 1GB 记 GB。\r\n\r\n";
+        VideoRecord legacy = Record("legacy-bytes", 413826887);
+        string legacyLine = legacy.Path + " | size=413826887 | duration=1.234 | 1280x720 | h264+aac | sha256=" + legacy.SHA256 + "\r\n";
+        File.WriteAllText(path, header + legacyLine, new UTF8Encoding(false));
+        BlacklistStore store = new BlacklistStore(path, 2000);
+        Assert(!store.Append(legacy, CancellationToken.None, Quiet), "旧字节数未去重");
+        Assert(File.ReadAllText(path) == header + legacyLine, "说明或旧字节记录被改写");
+        VideoRecord formatted = Record("formatted-mb", 542742680);
+        Assert(formatted.ToLine().Contains(" | size=517.600 MB | "), "新记录未写成 MB");
+        Assert(store.Append(formatted, CancellationToken.None, Quiet), "MB 记录未追加");
+        Assert(!store.Append(formatted, CancellationToken.None, Quiet), "MB 记录重复追加");
+        string text = File.ReadAllText(path);
+        Assert(text.StartsWith(header + legacyLine), "追加后说明或旧记录改变");
+        Assert(text.Split(new[] { "size=517.600 MB" }, StringSplitOptions.None).Length - 1 == 1, "MB 大小没有恰好写入一次");
+        VideoRecord gigabyte = Record("formatted-gb", 2053534764);
+        Assert(gigabyte.ToLine().Contains(" | size=1.913 GB | "), "新记录未写成 GB");
     }
 
     private static void PortablePaths()
